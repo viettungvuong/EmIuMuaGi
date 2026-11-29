@@ -12,7 +12,8 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import client from './api/client';
-import { dateLocale, t } from './i18n';
+import { t } from './i18n';
+import { showDate, zonedDate, zonedParts } from './timezone';
 
 const CHANNEL_ID = 'digest'; // the server sends to this one too (internal/push.go)
 const OLD_CHANNEL_ID = 'dates'; // the morning date reminders of 1.0.2
@@ -78,31 +79,41 @@ async function unregister() {
   if (token) await client.delete('/api/notifications/token', { data: { token } });
 }
 
+// Digest times, days and the times in its text are on the clock of the zone
+// the IP is in (timezone.js), not the phone's
+
 // The first digest time at or after t / at or before t
 function slotFrom(t) {
+  const p = zonedParts(t);
   for (let day = 0; day <= 1; day++) {
     for (const h of DIGEST_HOURS) {
-      const slot = new Date(t.getFullYear(), t.getMonth(), t.getDate() + day, h);
+      const slot = zonedDate(p.year, p.month, p.day + day, h);
       if (slot >= t) return slot;
     }
   }
 }
 function slotUntil(t) {
+  const p = zonedParts(t);
   for (let day = 0; day <= 1; day++) {
     for (const h of [...DIGEST_HOURS].reverse()) {
-      const slot = new Date(t.getFullYear(), t.getMonth(), t.getDate() - day, h);
+      const slot = zonedDate(p.year, p.month, p.day - day, h);
       if (slot <= t) return slot;
     }
   }
 }
 
-const sameDay = (a, b) => a.toDateString() === b.toDateString();
-const timeOf = (d) => d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+// Midnight starting the day of `d`, `days` on
+const dayStart = (d, days = 0) => {
+  const p = zonedParts(d);
+  return zonedDate(p.year, p.month, p.day + days);
+};
+const sameDay = (a, b) => dayStart(a).getTime() === dayStart(b).getTime();
+const timeOf = (d) => showDate(d, { hour: '2-digit', minute: '2-digit' });
 
 function dayOf(date, slot) {
   if (sameDay(date, slot)) return t('notifications.today');
-  if (sameDay(date, new Date(slot.getFullYear(), slot.getMonth(), slot.getDate() + 1))) return t('notifications.tomorrow');
-  return date.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' });
+  if (sameDay(date, dayStart(slot, 1))) return t('notifications.tomorrow');
+  return showDate(date, { day: '2-digit', month: '2-digit' });
 }
 
 const listNames = (names) =>
@@ -169,7 +180,7 @@ function plan({ me, partner, schedules, items }) {
     // Due today, in the day's first digest; and an hour before
     if (item.deadline_at) {
       const deadline = new Date(item.deadline_at);
-      const first = slotFrom(new Date(deadline.getFullYear(), deadline.getMonth(), deadline.getDate()));
+      const first = slotFrom(dayStart(deadline));
       if (first > now && first <= deadline) at(first).due.push({ name: item.item_name, at: deadline });
       const soon = new Date(deadline - DEADLINE_NUDGE_MS);
       if (soon > now) nudges.push({ at: soon, content: nudge('deadlineSoon', item.item_name, deadline) });

@@ -1,9 +1,10 @@
 // frontend/src/components/ScheduleModal.jsx
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import client from '../api/client';
-import { dateLocale, serverText, t } from '../i18n';
-import { relativeWhen, startOfDay } from '../schedule';
+import { serverText, t } from '../i18n';
+import { dayKey, relativeWhen, sameDay, startOfDay } from '../schedule';
+import { showDate, useTimeZone, zoneHint, zonedDate, zonedParts } from '../timezone';
 import { colors, fonts, radius } from '../theme';
 import { GradientButton } from './ui';
 
@@ -17,14 +18,22 @@ const STEP_MINUTES = 15;
 
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (minutes) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-const sameDay = (a, b) => dayKey(a) === dayKey(b);
+// Minutes after midnight, on the zone's clock
+const minutesOf = (date) => {
+  const { hour, minute } = zonedParts(date);
+  return hour * 60 + minute;
+};
+// The month a day falls in: { year, month } (0-11)
+const monthOf = (date) => {
+  const { year, month } = zonedParts(date);
+  return { year, month };
+};
 
-// Six weeks, Monday first, around the month `month` falls in, so the grid
-// keeps its height from one month to the next
-function monthGrid(month) {
-  const offset = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
-  return Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
+// Six weeks, Monday first, around the month, so the grid keeps its height from
+// one month to the next. Each day is its midnight in the zone.
+function monthGrid({ year, month }) {
+  const offset = (zonedParts(zonedDate(year, month, 1)).weekday + 6) % 7;
+  return Array.from({ length: 42 }, (_, i) => zonedDate(year, month, 1 - offset + i));
 }
 
 // The web's CSS pulse on the next date: a ring that grows and fades, on repeat
@@ -59,38 +68,46 @@ function Pulse({ color = colors.accent }) {
 // (the Restaurant tab's banner) it only shows what's planned. With onPick (the
 // Add screen, before the restaurant exists) it hands the chosen time back instead
 // of booking; initialWhen reopens it on the time picked before.
-// `schedules` are the couple's dates, oldest first.
+// `schedules` are the couple's dates, oldest first. Days and times are the
+// ones in the zone the IP is in (timezone.js), not the phone's clock.
 export default function ScheduleModal({ visible, restaurant, schedules, currentUser, partnerName, onCreated, onDeleted, onPick, initialWhen, onClose }) {
+  useTimeZone(); // redrawn if the zone comes in while open
   const now = new Date();
   const next = schedules.find((s) => new Date(s.scheduled_at) >= now);
   const canBook = Boolean(restaurant || onPick);
 
-  const [month, setMonth] = useState(() => startOfDay(initialWhen || now));
+  const [month, setMonth] = useState(() => monthOf(initialWhen || now));
   const [selected, setSelected] = useState(() => startOfDay(initialWhen || now));
-  const [minutes, setMinutes] = useState(() => (initialWhen ? initialWhen.getHours() * 60 + initialWhen.getMinutes() : 19 * 60));
+  const [minutes, setMinutes] = useState(() => (initialWhen ? minutesOf(initialWhen) : 19 * 60));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const byDay = useMemo(() => {
-    const map = new Map();
-    for (const s of schedules) {
-      const key = dayKey(new Date(s.scheduled_at));
-      map.set(key, [...(map.get(key) || []), s]);
-    }
-    return map;
-  }, [schedules]);
+  // Worked out on each draw, cheap enough: the zone can change underneath
+  const byDay = new Map();
+  for (const s of schedules) {
+    const key = dayKey(new Date(s.scheduled_at));
+    byDay.set(key, [...(byDay.get(key) || []), s]);
+  }
 
   const isMine = (s) => s.username === currentUser;
   const whoColor = (s) => (isMine(s) ? colors.accent : colors.partner);
 
-  const when = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), Math.floor(minutes / 60), minutes % 60);
+  const sel = zonedParts(selected);
+  const when = zonedDate(sel.year, sel.month, sel.day, Math.floor(minutes / 60), minutes % 60);
   const isPast = when < now;
   const dayEntries = byDay.get(dayKey(selected)) || [];
+  const today = startOfDay(now);
+  const zone = zoneHint();
 
-  const shiftMonth = (by) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + by, 1));
+  const shiftMonth = (by) =>
+    setMonth((m) => {
+      const first = new Date(Date.UTC(m.year, m.month + by, 1));
+      return { year: first.getUTCFullYear(), month: first.getUTCMonth() };
+    });
   const pick = (day) => {
     setSelected(day);
-    if (day.getMonth() !== month.getMonth()) setMonth(new Date(day.getFullYear(), day.getMonth(), 1));
+    const picked = monthOf(day);
+    if (picked.year !== month.year || picked.month !== month.month) setMonth(picked);
     setError('');
   };
   const step = (by) => setMinutes((m) => (m + by + 24 * 60) % (24 * 60));
@@ -164,7 +181,7 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
                 <Pressable style={styles.navBtn} onPress={() => shiftMonth(-1)} accessibilityLabel={t('schedule.prevMonth')}>
                   <Text style={styles.navText}>‹</Text>
                 </Pressable>
-                <Text style={styles.month}>{month.toLocaleDateString(dateLocale(), { month: 'long', year: 'numeric' })}</Text>
+                <Text style={styles.month}>{showDate(zonedDate(month.year, month.month, 1), { month: 'long', year: 'numeric' })}</Text>
                 <Pressable style={styles.navBtn} onPress={() => shiftMonth(1)} accessibilityLabel={t('schedule.nextMonth')}>
                   <Text style={styles.navText}>›</Text>
                 </Pressable>
@@ -177,8 +194,9 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
                 {monthGrid(month).map((day) => {
                   const entries = byDay.get(dayKey(day)) || [];
                   const isSelected = sameDay(day, selected);
-                  const outside = day.getMonth() !== month.getMonth();
-                  const past = day < startOfDay(now);
+                  const { day: date, month: dayMonth } = zonedParts(day);
+                  const outside = dayMonth !== month.month;
+                  const past = day < today;
                   return (
                     <Pressable key={dayKey(day)} style={styles.cell} onPress={() => pick(day)}>
                       <View
@@ -190,7 +208,7 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
                           outside && { opacity: 0.35 },
                         ]}
                       >
-                        <Text style={[styles.dayNum, past && styles.dayNumPast, isSelected && { color: '#fff' }]}>{day.getDate()}</Text>
+                        <Text style={[styles.dayNum, past && styles.dayNumPast, isSelected && { color: '#fff' }]}>{date}</Text>
                         <View style={styles.dots}>
                           {entries.slice(0, 3).map((s) => (
                             <View key={s.id} style={[styles.dot, { backgroundColor: isSelected ? '#fff' : whoColor(s) }]} />
@@ -219,7 +237,7 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
             <View style={styles.agenda}>
               <Text style={styles.agendaDay}>
                 {sameDay(selected, now) && `${t('schedule.today')} · `}
-                {selected.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}
+                {showDate(selected, { weekday: 'long', day: 'numeric', month: 'long' })}
               </Text>
               {dayEntries.length === 0 ? (
                 <Text style={styles.agendaEmpty}>{t('schedule.empty')}</Text>
@@ -239,7 +257,7 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
                           at < now && { opacity: 0.55 },
                         ]}
                       >
-                        <Text style={styles.agendaTime}>{hhmm(at.getHours() * 60 + at.getMinutes())}</Text>
+                        <Text style={styles.agendaTime}>{hhmm(minutesOf(at))}</Text>
                         <View style={styles.agendaInfo}>
                           <Text style={styles.strong} numberOfLines={1}>{s.restaurant_name}</Text>
                           {!!detail && <Text style={styles.muted} numberOfLines={1}>{detail}</Text>}
@@ -261,7 +279,10 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
 
             {canBook && (
               <View style={{ gap: 8 }}>
-                <Text style={styles.smallLabel}>{t('schedule.time')}</Text>
+                <Text style={styles.smallLabel}>
+                  {t('schedule.time')}
+                  {!!zone && <Text style={styles.zone}> · {t('schedule.zone', { zone })}</Text>}
+                </Text>
                 <View style={styles.mealRow}>
                   {MEALS.map((meal) => (
                     <Pressable
@@ -296,7 +317,7 @@ export default function ScheduleModal({ visible, restaurant, schedules, currentU
                     ? t('schedule.past')
                     : t(onPick ? 'schedule.pick' : 'schedule.book', {
                         time: hhmm(minutes),
-                        date: selected.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'numeric' }),
+                        date: showDate(selected, { day: 'numeric', month: 'numeric' }),
                       })
                 }
                 onPress={book}
@@ -343,6 +364,8 @@ const styles = StyleSheet.create({
   strong: { fontFamily: fonts.bold, fontSize: 14, color: colors.text },
   muted: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.textMuted },
   smallLabel: { fontFamily: fonts.semibold, fontSize: 11, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.7 },
+  // The zone the times are in, when the phone's clock is in another
+  zone: { fontFamily: fonts.regular, textTransform: 'none', letterSpacing: 0 },
 
   restaurant: {
     flexDirection: 'row',

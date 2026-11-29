@@ -45,6 +45,11 @@ func DeleteAccountData(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not delete your items"})
 		return
 	}
+	if err := database.DB.Where("username = ?", username).Delete(&models.WebPushSubscription{}).Error; err != nil {
+		log.Printf("[account] delete data of %s: could not delete their browsers: %v", username, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not delete your items"})
+		return
+	}
 
 	log.Printf("[account] deleted data of %s: %d item(s), %d date(s) at their partner's places", username, len(items), res.RowsAffected)
 	c.JSON(http.StatusOK, gin.H{"items": len(items)})

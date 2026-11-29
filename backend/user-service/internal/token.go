@@ -28,7 +28,7 @@ const (
 
 func GenerateAccessToken(username string) (string, time.Time, error) {
 	accessSecret := []byte(os.Getenv("JWT_SECRET"))
-	expiresAt := time.Now().Add(EXPIRY_MINUTES_ACCESS * time.Minute)
+	expiresAt := time.Now().UTC().Add(EXPIRY_MINUTES_ACCESS * time.Minute) // times are kept as UTC
 	accessClaims := &Claims{
 		Username: username,
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -50,7 +50,7 @@ func GenerateTokens(username string) (models.Token, error) {
 	}
 
 	// Refresh Token
-	refreshExp := time.Now().Add(EXPIRY_DAY_REFRESH * 24 * time.Hour)
+	refreshExp := time.Now().UTC().Add(EXPIRY_DAY_REFRESH * 24 * time.Hour)
 	refreshClaims := &Claims{
 		Username: username,
 		RegisteredClaims: jwt.RegisteredClaims{

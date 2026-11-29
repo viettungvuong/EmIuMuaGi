@@ -1,11 +1,17 @@
 package database
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/viettungvuong/emiumuagi-user-service/models"
 	"gorm.io/driver/postgres"
@@ -19,6 +25,7 @@ func InitDB() {
 	if dsn == "" {
 		log.Fatal("DATABASE_URL is not set")
 	}
+	dsn = inUTC(dsn)
 
 	// 1. Connect to the default 'postgres' database to check/create the target database
 	defaultDSN := regexp.MustCompile(`dbname=[^\s]+`).ReplaceAllString(dsn, "dbname=postgres")
@@ -49,7 +56,7 @@ func InitDB() {
 
 	// 3. Re-connect to the actual target database
 	targetDSN := regexp.MustCompile(`dbname=[^\s]+`).ReplaceAllString(dsn, "dbname="+dbName)
-	DB, err = gorm.Open(postgres.Open(targetDSN), &gorm.Config{})
+	DB, err = openInUTC(targetDSN)
 	if err != nil {
 		log.Fatalf("Failed to connect to database %s: %v", dbName, err)
 	}
@@ -74,7 +81,60 @@ func InitDB() {
 		log.Println("Could not add the case-insensitive username index:", err)
 	}
 
+	warnZonelessTimes(DB)
+
 	log.Println("User Service database connected and migrated successfully.")
+}
+
+// Every time is stored as UTC, as in the item service (its database/database.go):
+// columns are TIMESTAMPTZ, the session keeps UTC whatever TimeZone DATABASE_URL
+// gives, and times come back as UTC. The apps show them in the zone the
+// person's IP is in.
+var timeZoneParam = regexp.MustCompile(`(?i)\btimezone=[^\s&]+`)
+
+func inUTC(dsn string) string {
+	switch {
+	case timeZoneParam.MatchString(dsn):
+		return timeZoneParam.ReplaceAllString(dsn, "TimeZone=UTC")
+	case !strings.Contains(dsn, "://"): // host=... dbname=...
+		return dsn + " TimeZone=UTC"
+	case strings.Contains(dsn, "?"): // postgres://...?sslmode=...
+		return dsn + "&TimeZone=UTC"
+	default:
+		return dsn + "?TimeZone=UTC"
+	}
+}
+
+func openInUTC(dsn string) (*gorm.DB, error) {
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	sqlDB := stdlib.OpenDB(*config, stdlib.OptionAfterConnect(func(_ context.Context, conn *pgx.Conn) error {
+		conn.TypeMap().RegisterType(&pgtype.Type{
+			Name:  "timestamptz",
+			OID:   pgtype.TimestamptzOID,
+			Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+		})
+		return nil
+	}))
+	return gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
+		NowFunc: func() time.Time { return time.Now().UTC() },
+	})
+}
+
+// warnZonelessTimes names any column keeping times without a zone, which
+// can't be told apart from UTC: it should be TIMESTAMPTZ like the rest
+func warnZonelessTimes(db *gorm.DB) {
+	var columns []struct{ TableName, ColumnName string }
+	err := db.Raw(`SELECT table_name, column_name FROM information_schema.columns
+		WHERE table_schema = current_schema() AND data_type = 'timestamp without time zone'`).Scan(&columns).Error
+	if err != nil {
+		log.Printf("Could not check the time columns: %v", err)
+	}
+	for _, c := range columns {
+		log.Printf("WARNING: %s.%s keeps times without a zone; make it TIMESTAMPTZ so it is stored as UTC", c.TableName, c.ColumnName)
+	}
 }
 
 // clearBrokenPartnerLinks unsets every partner_id that is not half of a mutual

@@ -21,13 +21,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import client from '../api/client';
 import { WEB_URL } from '../api/config';
 import { useAuth } from '../auth';
-import { dateLocale, t, useLanguage } from '../i18n';
+import { t, useLanguage } from '../i18n';
 import { RatingForm } from '../components/RatingModal';
 import ScheduleModal from '../components/ScheduleModal';
 import { syncDeviceCalendar } from '../calendar';
 import { syncPhoneDigest } from '../notifications';
 import { takeSharedLink } from '../share';
-import { byTime, formatAt, formatWhen, relativeWhen } from '../schedule';
+import { byTime, dayKey, formatAt, formatWhen, relativeWhen } from '../schedule';
+import { showDate, useTimeZone, zonedDate, zonedParts } from '../timezone';
 import { AppHeader, EmptyState, LoadingState, ModalCard } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
@@ -45,25 +46,21 @@ const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 // How long the search box has to sit still before the server is asked
 const SEARCH_DEBOUNCE_MS = 300;
 
-// Item times are shown in Vietnam time, like the rest of the app. It is UTC+7
-// all year (no daylight saving), so its calendar day is the UTC day 7 hours on.
-const VN_TIME = 'Asia/Ho_Chi_Minh';
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const dayOf = (date) => new Date(new Date(date).getTime() + VN_OFFSET_MS).toISOString().slice(0, 10); // '2026-11-07'
+// Item times are shown in the zone the IP is in, like the rest of the app
+// (timezone.js): '2026-11-07', the day an item was added there
+const dayOf = (date) => dayKey(date);
 
 // 'Today', 'Yesterday', or 'Saturday, November 1'
 function dayLabel(day) {
+  const now = zonedParts(Date.now());
   if (day === dayOf(Date.now())) return t('main.today');
-  if (day === dayOf(Date.now() - DAY_MS)) return t('main.yesterday');
+  if (day === dayOf(zonedDate(now.year, now.month, now.day - 1, 12))) return t('main.yesterday');
   const [year, month, date] = day.split('-').map(Number);
-  // Noon UTC is the same calendar day in Vietnam
-  return new Date(Date.UTC(year, month - 1, date, 12)).toLocaleDateString(dateLocale(), {
-    timeZone: VN_TIME,
+  return showDate(zonedDate(year, month - 1, date, 12), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    ...(year !== new Date().getFullYear() && { year: 'numeric' }),
+    ...(year !== now.year && { year: 'numeric' }),
   });
 }
 
@@ -126,6 +123,7 @@ function subInfo(item) {
 
 export default function MainScreen() {
   useLanguage(); // redraw in a newly picked language
+  useTimeZone(); // ...and when the zone the IP is in comes in
   const router = useRouter();
   const { username, signOut } = useAuth();
   const [items, setItems] = useState([]);
@@ -577,7 +575,7 @@ function DayDivider({ label }) {
 // BulletItem on the web).
 function BulletItem({ item, first, mine, nextDate, onSchedule, onBuy, onDelete }) {
   const info = subInfo(item);
-  const time = new Date(item.created_at).toLocaleTimeString(dateLocale(), { timeZone: VN_TIME, hour: '2-digit', minute: '2-digit' });
+  const time = showDate(item.created_at, { hour: '2-digit', minute: '2-digit' });
   // Only worth showing until it's bought
   const deadline = !item.bought && item.deadline_at;
   const buyAt = !item.bought && item.buy_at;
@@ -639,7 +637,7 @@ function BulletItem({ item, first, mine, nextDate, onSchedule, onBuy, onDelete }
 // with their initial, closing a run of their items (MainPage's ChatBubble on the web)
 function ChatBubble({ item, mine, runStart, runEnd, nextDate, onSchedule, onBuy, onDelete }) {
   const info = subInfo(item);
-  const time = new Date(item.created_at).toLocaleTimeString(dateLocale(), { timeZone: VN_TIME, hour: '2-digit', minute: '2-digit' });
+  const time = showDate(item.created_at, { hour: '2-digit', minute: '2-digit' });
   const showActions = !item.bought || item.item_type === 'restaurant' || mine;
   // Only worth showing until it's bought
   const deadline = !item.bought && item.deadline_at;

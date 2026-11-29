@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Calendar from 'expo-calendar';
 import { Platform } from 'react-native';
 import { t } from './i18n';
+import { getTimeZone } from './timezone';
 import { colors } from './theme';
 
 const STORE_KEY = 'deviceCalendar'; // { calendarId, events: { [scheduleId]: eventId } }
@@ -60,13 +61,6 @@ async function ownCalendar(state) {
   return calendar;
 }
 
-function timeZone() {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-}
 
 async function sync(schedules) {
   if (Platform.OS === 'web') return;
@@ -105,7 +99,7 @@ async function sync(schedules) {
         location: s.address || undefined,
         notes: [s.main_food, t('calendar.bookedBy', { name: s.username })].filter(Boolean).join('\n'),
         alarms: [{ relativeOffset: -ALERT_MINUTES }],
-        timeZone: timeZone(),
+        timeZone: getTimeZone(), // the zone the IP is in, as the app shows it
       });
       state.events[s.id] = event.id;
     }

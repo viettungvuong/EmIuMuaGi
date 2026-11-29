@@ -67,20 +67,20 @@ func TestDigest(t *testing.T) {
 	}
 
 	// anh is to buy what em added, and sees both their dates
-	title, body := buildDigest("anh", "em", items, dates, nil, at).render("vi")
+	title, body := buildDigest("anh", "em", items, dates, nil, at).render("vi", jobLocation())
 	want := "📅 Hôm nay 19:00 · Sushi\n📅 Ngày mai 08:30 · Phở\n🛍️ em vừa thêm: Áo khoác\n⏰ Vẫn chưa mua: Trà sữa (3 ngày rồi), Giày (1 tuần rồi)"
 	if title != digestTexts["vi"].mixedTitle || body != want {
 		t.Errorf("anh got %q / %q", title, body)
 	}
 
 	// em hears about what anh added, and nothing about her own items
-	_, body = buildDigest("em", "anh", items, nil, nil, at).render("en")
+	_, body = buildDigest("em", "anh", items, nil, nil, at).render("en", jobLocation())
 	if body != "🛍️ anh added: Tai nghe" {
 		t.Errorf("em got %q", body)
 	}
 
 	// On their own: reminded about their own items, never told they added one
-	title, body = buildDigest("solo", "", items, nil, nil, at).render("en")
+	title, body = buildDigest("solo", "", items, nil, nil, at).render("en", jobLocation())
 	if title != digestTexts["en"].remindTitle || body != "⏰ Still not bought: Bút (3 days)" {
 		t.Errorf("solo got %q / %q", title, body)
 	}
@@ -128,7 +128,7 @@ func TestNudgesDue(t *testing.T) {
 		}
 	}
 
-	_, body := renderNudge(deadlineSoon, item, "vi")
+	_, body := renderNudge(deadlineSoon, item, "vi", jobLocation())
 	if body != "⏳ : hạn chót 18:00" {
 		t.Errorf("deadline nudge %q", body)
 	}
@@ -140,8 +140,24 @@ func TestDueTodayInDigest(t *testing.T) {
 		{ItemName: "Áo", Owner: "em", DeadlineAt: vn(18, 18, 0)},
 		{ItemName: "Bút", Owner: "anh", DeadlineAt: vn(18, 20, 0)},
 	}
-	title, body := buildDigest("anh", "em", nil, nil, deadlines, at).render("en")
+	title, body := buildDigest("anh", "em", nil, nil, deadlines, at).render("en", jobLocation())
 	if title != digestTexts["en"].dueTitle || body != "📌 Due today: Áo (18:00)" {
 		t.Errorf("anh got %q / %q", title, body)
+	}
+}
+
+func TestDigestInAnotherZone(t *testing.T) {
+	// 23:00 in Vietnam is 17:00 in Paris; the date at 1:00 the next day in
+	// Vietnam is still today there
+	at := vn(18, 23, 0)
+	dates := []upcomingDate{{ScheduledAt: vn(19, 1, 0), Username: "em", RestaurantName: "Phở"}}
+	paris := LocationOf("Europe/Paris")
+	_, body := buildDigest("em", "", nil, dates, nil, at).render("en", paris)
+	if body != "📅 Today 19:00 · Phở" {
+		t.Errorf("Paris got %q", body)
+	}
+	_, body = buildDigest("em", "", nil, dates, nil, at).render("en", jobLocation())
+	if body != "📅 Tomorrow 01:00 · Phở" {
+		t.Errorf("Vietnam got %q", body)
 	}
 }

@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { refreshSession } from './api/client';
-import { t } from './i18n';
+import { t, useLanguage } from './i18n';
+import { loadTimeZone, useTimeZone } from './timezone';
+import { refreshWebPush } from './webPush';
 import AuthPage from './pages/AuthPage';
 import MainPage from './pages/MainPage';
 import AddPage from './pages/AddPage';
@@ -23,6 +25,18 @@ function ProtectedRoute({ isAuth, loading, children }) {
 export default function App() {
   const [isAuth, setIsAuth] = useState(false);
   const [loading, setLoading] = useState(true);
+  const language = useLanguage();
+  // Every page redraws its times when the zone comes in
+  useTimeZone();
+
+  // Logged in: times in the zone the IP is in, and this browser's notifications
+  // (if on) for whoever is logged in, in the app's language
+  useEffect(() => {
+    if (isAuth) loadTimeZone();
+  }, [isAuth]);
+  useEffect(() => {
+    if (isAuth) refreshWebPush();
+  }, [isAuth, language]);
 
   useEffect(() => {
     const verifySession = async () => {

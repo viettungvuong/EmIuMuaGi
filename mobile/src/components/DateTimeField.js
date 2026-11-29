@@ -1,24 +1,30 @@
 // A day and time to pick (an item's deadline / time to buy on the Add screen): a
 // field that opens the phone's own picker, with × to clear it. iOS shows the
-// picker in a sheet; Android asks for the day, then the time.
+// picker in a sheet; Android asks for the day, then the time. The picker shows
+// the clock of the zone the IP is in (timezone.js), not the phone's.
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { dateLocale, t } from '../i18n';
 import { formatAt } from '../schedule';
 import { colors, fonts, radius } from '../theme';
+import { getTimeZone, useTimeZone, zonedDate, zonedParts } from '../timezone';
 
-// A fresh pick starts on the next full hour
+// A fresh pick starts on the next full hour, on the zone's clock
 function nextHour() {
-  const d = new Date();
-  d.setHours(d.getHours() + 1, 0, 0, 0);
-  return d;
+  const { year, month, day, hour } = zonedParts(new Date());
+  return zonedDate(year, month, day, hour + 1);
 }
 
-const withTime = (day, time) =>
-  new Date(day.getFullYear(), day.getMonth(), day.getDate(), time.getHours(), time.getMinutes());
+// The day of one pick and the time of another, on the zone's clock
+function withTime(day, time) {
+  const d = zonedParts(day);
+  const clock = zonedParts(time);
+  return zonedDate(d.year, d.month, d.day, clock.hour, clock.minute);
+}
 
 export default function DateTimeField({ icon, value, placeholder, onChange, style, pickedStyle, textStyle }) {
+  const timeZoneName = useTimeZone();
   const [draft, setDraft] = useState(null); // iOS: the time in the open sheet
 
   const open = () => {
@@ -31,11 +37,13 @@ export default function DateTimeField({ icon, value, placeholder, onChange, styl
       value: start,
       mode: 'date',
       minimumDate: new Date(),
+      timeZoneName: getTimeZone(),
       onValueChange: (_, day) =>
         DateTimePickerAndroid.open({
           value: start,
           mode: 'time',
           is24Hour: true,
+          timeZoneName: getTimeZone(),
           onValueChange: (__, time) => onChange(withTime(day, time)),
         }),
     });
@@ -69,6 +77,7 @@ export default function DateTimeField({ icon, value, placeholder, onChange, styl
                 display="inline"
                 minimumDate={new Date()}
                 locale={dateLocale()}
+                timeZoneName={timeZoneName}
                 accentColor={colors.accent}
                 themeVariant="light"
                 onValueChange={(_, d) => setDraft(d)}

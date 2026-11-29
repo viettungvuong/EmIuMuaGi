@@ -3,8 +3,10 @@ import { useNavigate } from "react-router-dom";
 import client from "../api/client";
 import RatingModal from "../components/RatingModal";
 import ScheduleModal from "../components/ScheduleModal";
-import { dateLocale, t } from "../i18n";
-import { byTime, formatAt, formatWhen, relativeWhen } from "../schedule";
+import { t } from "../i18n";
+import { byTime, dayKey, formatAt, formatWhen, relativeWhen } from "../schedule";
+import { showDate, zonedDate, zonedParts } from "../timezone";
+import { forgetWebPush } from "../webPush";
 import "../styles/MainPage.css";
 
 const ITEM_TYPES = ["clothes", "food_and_drink", "restaurant", "others"];
@@ -17,25 +19,21 @@ const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 // How long the search box has to sit still before the server is asked
 const SEARCH_DEBOUNCE_MS = 300;
 
-// Item times are shown in Vietnam time, like the rest of the app. It is UTC+7
-// all year (no daylight saving), so its calendar day is the UTC day 7 hours on.
-const VN_TIME = "Asia/Ho_Chi_Minh";
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const dayOf = (date) => new Date(new Date(date).getTime() + VN_OFFSET_MS).toISOString().slice(0, 10); // "2026-11-07"
+// Item times are shown in the zone the IP is in, like the rest of the app
+// (timezone.js): "2026-11-07", the day an item was added there
+const dayOf = (date) => dayKey(date);
 
 // "Today", "Yesterday", or "Saturday, November 1"
 function dayLabel(day) {
+  const now = zonedParts(Date.now());
   if (day === dayOf(Date.now())) return t("main.today");
-  if (day === dayOf(Date.now() - DAY_MS)) return t("main.yesterday");
+  if (day === dayOf(zonedDate(now.year, now.month, now.day - 1, 12))) return t("main.yesterday");
   const [year, month, date] = day.split("-").map(Number);
-  // Noon UTC is the same calendar day in Vietnam
-  return new Date(Date.UTC(year, month - 1, date, 12)).toLocaleDateString(dateLocale(), {
-    timeZone: VN_TIME,
+  return showDate(zonedDate(year, month - 1, date, 12), {
     weekday: "long",
     day: "numeric",
     month: "long",
-    ...(year !== new Date().getFullYear() && { year: "numeric" }),
+    ...(year !== now.year && { year: "numeric" }),
   });
 }
 
@@ -97,11 +95,7 @@ function ItemSubInfo({ item }) {
 // with their initial, closing a run of their items
 function ChatBubble({ item, mine, runStart, runEnd, nextDate, onSchedule, onBuy, onDelete }) {
   const typeLabel = ITEM_TYPES.includes(item.item_type) ? t(`types.${item.item_type}`) : item.item_type;
-  const time = new Date(item.created_at).toLocaleTimeString(dateLocale(), {
-    timeZone: VN_TIME,
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = showDate(item.created_at, { hour: "2-digit", minute: "2-digit" });
   // Only worth showing until it's bought
   const deadline = !item.bought && item.deadline_at;
   const buyAt = !item.bought && item.buy_at;
@@ -179,11 +173,7 @@ function ChatBubble({ item, mine, runStart, runEnd, nextDate, onSchedule, onBuy,
 // yours and violet for your partner's, like the chat's two sides.
 function BulletItem({ item, mine, nextDate, onSchedule, onBuy, onDelete }) {
   const typeLabel = ITEM_TYPES.includes(item.item_type) ? t(`types.${item.item_type}`) : item.item_type;
-  const time = new Date(item.created_at).toLocaleTimeString(dateLocale(), {
-    timeZone: VN_TIME,
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = showDate(item.created_at, { hour: "2-digit", minute: "2-digit" });
   const info = subInfoText(item);
   // Only worth showing until it's bought
   const deadline = !item.bought && item.deadline_at;
@@ -405,6 +395,7 @@ export default function MainPage({ setIsAuth }) {
 
   const handleLogout = async () => {
     try {
+      await forgetWebPush(); // while the session still works
       await client.post("/api/auth/logout");
     } catch (err) {
       console.error("Logout error:", err);

@@ -9,12 +9,13 @@ import {
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { AuthProvider, useAuth } from '../auth';
 import { Spinner } from '../components/ui';
 import { getLanguage, LanguageContext, loadLanguage, setLanguage, t, useLanguage } from '../i18n';
 import { registerForPush } from '../notifications';
 import { colors } from '../theme';
+import { loadSavedTimeZone, refreshTimeZone } from '../timezone';
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -35,10 +36,16 @@ export default function RootLayout() {
     setLanguageState(lang);
   }, []);
 
+  // The time zone from last time, so the first screen already shows its times
+  const [zoneLoaded, setZoneLoaded] = useState(false);
+  useEffect(() => {
+    loadSavedTimeZone().finally(() => setZoneLoaded(true));
+  }, []);
+
   return (
     <LanguageContext.Provider value={{ language, changeLanguage }}>
       <AuthProvider>
-        <Routes ready={(fontsLoaded || !!fontError) && language !== null} />
+        <Routes ready={(fontsLoaded || !!fontError) && language !== null && zoneLoaded} />
       </AuthProvider>
     </LanguageContext.Provider>
   );
@@ -51,6 +58,23 @@ function Routes({ ready }) {
   // Logged in, this phone gets the server's notifications, in the app's language
   useEffect(() => {
     if (isAuth && language) registerForPush(language);
+  }, [isAuth, language]);
+
+  // Logged in: times in the zone the IP is in. Asked again whenever the app
+  // comes back from the background, as the phone may be somewhere else by then;
+  // the server then also writes its notifications' times in the new zone.
+  useEffect(() => {
+    if (!isAuth) return;
+    refreshTimeZone();
+    let previous = AppState.currentState;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (previous === 'background' && next === 'active') {
+        refreshTimeZone();
+        if (language) registerForPush(language);
+      }
+      previous = next;
+    });
+    return () => subscription.remove();
   }, [isAuth, language]);
 
   // The web app's "🎀 Checking..." screen while /api/me answers

@@ -12,6 +12,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -46,14 +47,28 @@ func main() {
 	loadEnv()
 
 	port := flag.Int("port", internal.PreferredPort(8002), "port to try first; the next free one is used if it's taken")
+	vapidKeys := flag.Bool("vapid-keys", false, "print a new key pair for browser notifications (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY in .env) and exit")
 	flag.Parse()
+
+	if *vapidKeys {
+		public, private, err := internal.GenerateVAPIDKeys()
+		if err != nil {
+			log.Fatalf("Could not make VAPID keys: %v", err)
+		}
+		fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", public, private)
+		return
+	}
+	if internal.WebPushKey() == "" {
+		log.Printf("[notify] VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set: no browser notifications (make a pair with -vapid-keys)")
+	}
 
 	database.InitDB()
 
 	// Clears out items that have sat soft deleted past the retention window
 	internal.StartPurgeJob()
 
-	// The notification digest at 0:00, 9:00 and 17:00: dates, new items, reminders
+	// The notification digest at 0:00, 9:00 and 17:00 on phones and browsers:
+	// dates, new items, reminders
 	internal.StartNotifyJob()
 	// Nudges at items' own times: before a deadline, before and at the time to buy
 	internal.StartNudgeJob()
@@ -94,12 +109,19 @@ func main() {
 			schedules.DELETE("/:schedule_id", handlers.DeleteSchedule)
 		}
 
-		// The phone's push token, for the notification digest
+		// Where the digest and nudges go: the phone's push token, the browser's
+		// web push subscription
 		notifications := api.Group("/notifications")
 		{
 			notifications.PUT("/token", handlers.SavePushToken)
 			notifications.DELETE("/token", handlers.DeletePushToken)
+			notifications.GET("/web/key", handlers.GetWebPushKey)
+			notifications.PUT("/web", handlers.SaveWebPush)
+			notifications.DELETE("/web", handlers.DeleteWebPush)
 		}
+
+		// The zone the caller's IP is in, which the web app shows times in
+		api.GET("/timezone", handlers.GetTimeZone)
 	}
 
 	// Called by the user service while it deletes an account; the gateway only

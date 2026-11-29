@@ -30,7 +30,7 @@ func GenerateOTP(email string) error {
 
 	value, err := json.Marshal(models.OTP{
 		HashedOTP: internal.HashOTP(code),
-		ExpiresAt: time.Now().Add(models.OTPTTL),
+		ExpiresAt: time.Now().UTC().Add(models.OTPTTL), // times are kept as UTC
 	})
 	if err != nil {
 		return err

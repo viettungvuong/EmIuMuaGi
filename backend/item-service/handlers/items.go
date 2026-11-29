@@ -177,6 +177,13 @@ func CreateItem(c *gin.Context) {
 	if input.ItemType == "restaurant" {
 		input.DeadlineAt, input.BuyAt = nil, nil
 	}
+	// Times are kept as UTC; the apps show them in the zone they're in
+	for _, at := range []**time.Time{&input.DeadlineAt, &input.BuyAt, &input.Schedule} {
+		if *at != nil {
+			utc := (**at).UTC()
+			*at = &utc
+		}
+	}
 	for _, at := range []*time.Time{input.DeadlineAt, input.BuyAt} {
 		if at != nil && at.Before(time.Now().Add(-scheduleGrace)) {
 			log.Printf("[items] create by %s: deadline / time to buy %s has already passed", c.GetString("username"), at.Format(time.RFC3339))

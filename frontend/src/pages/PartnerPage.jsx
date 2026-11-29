@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import client from "../api/client";
 import { serverText, t } from "../i18n";
+import { forgetWebPush } from "../webPush";
 import "../styles/PartnerPage.css";
 import "../styles/MainPage.css"; // Reuse header styles
 
@@ -50,6 +51,7 @@ export default function PartnerPage({ setIsAuth }) {
 
   const handleLogout = async () => {
     try {
+      await forgetWebPush(); // while the session still works
       await client.post("/api/auth/logout");
     } catch (err) {
       console.error("Logout error:", err);

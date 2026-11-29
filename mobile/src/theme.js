@@ -1,4 +1,4 @@
-import { dateLocale } from './i18n';
+import { showDate } from './timezone';
 
 // The web frontend's CSS variables (frontend/src/index.css), so both apps look alike
 export const colors = {
@@ -32,20 +32,14 @@ export const fonts = {
   extrabold: 'Inter_800ExtraBold',
 };
 
-// Same wording and time zone as the web app's dates
+// Same wording as the web app's dates, in the zone the IP is in (timezone.js)
 export function formatDate(value) {
   if (!value) return '';
-  const date = new Date(value);
-  try {
-    return date.toLocaleString(dateLocale(), {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return date.toLocaleString(); // an Intl build without time zone data
-  }
+  return showDate(value, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }

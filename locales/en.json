@@ -61,7 +61,8 @@
     "today": "today",
     "tomorrow": "tomorrow",
     "inHours": "in {n}h",
-    "inDays": "in {n} days"
+    "inDays": "in {n} days",
+    "zone": "times in {zone}"
   },
   "notifications": {
     "channel": "Reminders",
@@ -278,7 +279,12 @@
     "setPassword": "Set a Password",
     "setPasswordInfo": "You sign in with Google, Apple or Facebook. Set a password to also log in with your username, {name}.",
     "setPasswordBtn": "Set Password",
-    "passwordSet": "Password set!"
+    "passwordSet": "Password set!",
+    "notifications": "Notifications",
+    "notificationsBrowser": "Notifications in this browser",
+    "notificationsInfo": "Dates coming up, what your partner added, and nudges at the deadlines and times to buy you set, even with the page closed.",
+    "notificationsBlocked": "This browser is blocking notifications from the app. Allow them in the site's settings (the icon by the address bar), then switch this on again.",
+    "notificationsUnsupported": "This browser can't get notifications."
   },
   "server": {
     "Incorrect old password": "Incorrect current password",
@@ -363,6 +369,10 @@
     "Could not sign you in": "Couldn't sign you in. Please try again.",
     "Unknown sign-in provider": "Unknown sign-in provider",
     "That username is taken": "That username is taken. Try another one.",
-    "Usernames can't contain @": "Usernames can't contain @"
+    "Usernames can't contain @": "Usernames can't contain @",
+    "Browser notifications are not set up": "Browser notifications aren't set up on the server yet",
+    "Invalid push subscription": "This browser couldn't sign up for notifications",
+    "Failed to turn on browser notifications": "Couldn't turn on notifications",
+    "Failed to turn off browser notifications": "Couldn't turn off notifications"
   }
 }

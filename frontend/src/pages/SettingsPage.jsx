@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import client from "../api/client";
 import { LANGUAGES, setLanguage, t, useLanguage, serverText } from "../i18n";
+import { disableWebPush, enableWebPush, webPushEnabled, webPushPermission, webPushSupported } from "../webPush";
 import "../styles/SettingsPage.css";
 
 export default function SettingsPage() {
@@ -27,6 +28,37 @@ export default function SettingsPage() {
   useEffect(() => {
     client.get("/api/me").then(({ data }) => setMe(data), (err) => console.error("Failed to fetch user data:", err));
   }, []);
+
+  // Browser notifications: the digest and nudges the phone app gets
+  const [notifyOn, setNotifyOn] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyNote, setNotifyNote] = useState(() =>
+    !webPushSupported() ? "unsupported" : webPushPermission() === "denied" ? "blocked" : "",
+  );
+  useEffect(() => {
+    webPushEnabled().then(setNotifyOn, () => setNotifyOn(false));
+  }, []);
+
+  const toggleNotifications = async (on) => {
+    setNotifyBusy(true);
+    setNotifyNote("");
+    try {
+      if (on) {
+        const allowed = await enableWebPush();
+        setNotifyOn(allowed);
+        if (!allowed) setNotifyNote("blocked");
+      } else {
+        await disableWebPush();
+        setNotifyOn(false);
+      }
+    } catch (err) {
+      console.error("Failed to switch browser notifications:", err);
+      setNotifyNote(serverText(err.response?.data?.error) || t("common.somethingWrong"));
+      setNotifyOn(await webPushEnabled().catch(() => false));
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
 
   const [deletePassword, setDeletePassword] = useState("");
   const [showDelete, setShowDelete] = useState(false);
@@ -137,6 +169,36 @@ export default function SettingsPage() {
                 </button>
               );
             })}
+          </div>
+        </section>
+
+        {/* Browser notifications */}
+        <section className="settings-section">
+          <h2 className="settings-section-label">{t("settings.notifications")}</h2>
+          <div className="notify-card">
+            <label className={`notify-toggle ${notifyOn ? "on" : ""}`}>
+              <span className="notify-text">
+                <strong>🔔 {t("settings.notificationsBrowser")}</strong>
+                <span>{t("settings.notificationsInfo")}</span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={notifyOn}
+                disabled={notifyBusy || notifyNote === "unsupported"}
+                onChange={(e) => toggleNotifications(e.target.checked)}
+              />
+              <span className="toggle-track" aria-hidden="true" />
+            </label>
+            {notifyNote && (
+              <p className="notify-note">
+                {notifyNote === "unsupported"
+                  ? t("settings.notificationsUnsupported")
+                  : notifyNote === "blocked"
+                    ? t("settings.notificationsBlocked")
+                    : notifyNote}
+              </p>
+            )}
           </div>
         </section>
 

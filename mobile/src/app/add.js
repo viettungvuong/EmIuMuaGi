@@ -22,6 +22,7 @@ import DateTimeField from '../components/DateTimeField';
 import ScheduleModal from '../components/ScheduleModal';
 import { GradientButton, Select } from '../components/ui';
 import { t, useLanguage } from '../i18n';
+import { useTimeZone, zoneHint } from '../timezone';
 import { formatAt } from '../schedule';
 import { takeSharedLink } from '../share';
 import { colors, fonts, radius } from '../theme';
@@ -85,6 +86,7 @@ function sendLink(ws, seqRef, url) {
 
 export default function AddScreen() {
   useLanguage(); // redraw in a newly picked language
+  useTimeZone(); // ...and when the zone the IP is in comes in
   const router = useRouter();
   // A link shared from another app's Share menu (app/+native-intent.js). TikTok and
   // Google Maps links are usually somewhere to eat, which is what the parser looks up.
@@ -556,6 +558,7 @@ export default function AddScreen() {
                       textStyle={styles.inputText}
                     />
                   </View>
+                  {!!zoneHint() && <Text style={styles.hint}>🌏 {t('schedule.zone', { zone: zoneHint() })}</Text>}
                 </>
               )}
 

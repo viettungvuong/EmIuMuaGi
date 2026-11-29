@@ -12,8 +12,9 @@ import (
 )
 
 // Nudges at an item's own times rather than in the digest, for whoever is to
-// buy it (the owner's partner, or the owner when they have none): an hour before
-// its deadline, and 5 minutes before and at its time to buy. Looked for every
+// buy it (the owner's partner, or the owner when they have none), on each of
+// their phones and browsers with the times in its zone: an hour before its
+// deadline, and 5 minutes before and at its time to buy. Looked for every
 // minute. (The digest adds "due today" on the deadline's day, see notify.go.)
 
 const (
@@ -106,10 +107,11 @@ func SendNudges(ctx context.Context, now time.Time) error {
 		return nil
 	}
 
-	buyers := map[string]string{} // owner → whoever is to buy their things
-	var messages []PushMessage
-	done := map[uint]int{} // item → bits to mark once its messages are out
-	sending := map[uint]bool{}
+	buyers := map[string]string{}      // owner → whoever is to buy their things
+	devicesOf := map[string][]Device{} // buyer → their phones and browsers
+	var notes []Notification
+	done := map[uint]int{}       // item → bits to mark once its nudges are out
+	sending := map[uint]string{} // item → whom its nudges go to
 
 	for _, item := range items {
 		send, bits := item.nudgesDue(now)
@@ -132,31 +134,32 @@ func SendNudges(ctx context.Context, now time.Time) error {
 			buyers[item.Owner] = buyer
 		}
 
-		var phones []models.PushToken
-		if err := database.DB.Where("username = ?", buyer).Find(&phones).Error; err != nil {
-			log.Printf("[nudge] item #%d: could not load %s's phones, trying next minute: %v", item.ID, buyer, err)
-			continue
+		devices, ok := devicesOf[buyer]
+		if !ok {
+			var err error
+			if devices, err = LoadDevices(buyer); err != nil {
+				log.Printf("[nudge] item #%d: could not load %s's devices, trying next minute: %v", item.ID, buyer, err)
+				continue
+			}
+			devicesOf[buyer] = devices
 		}
 		for _, kind := range send {
-			for _, phone := range phones {
-				title, body := renderNudge(kind, item, phone.Language)
-				messages = append(messages, PushMessage{
-					To: phone.Token, Title: title, Body: body,
-					Sound: "default", ChannelID: PushChannel, Priority: "high",
+			for _, device := range devices {
+				title, body := renderNudge(kind, item, device.Language, device.Location())
+				notes = append(notes, Notification{
+					To: device, Title: title, Body: body,
+					TTL: item.worthUntil(kind).Sub(now),
+					Tag: fmt.Sprintf("item-%d", item.ID), // "time to buy" in place of "soon"
 				})
 			}
 		}
 		done[item.ID] = bits
-		sending[item.ID] = true
+		sending[item.ID] = buyer
 	}
 
-	gone, sendErr := SendPush(ctx, messages)
-	if len(gone) > 0 {
-		database.DB.Where("token IN ?", gone).Delete(&models.PushToken{})
-	}
-
+	unreached, sendErr := Deliver(ctx, notes)
 	for id, bits := range done {
-		if sendErr != nil && sending[id] {
+		if buyer, ok := sending[id]; ok && unreached[buyer] {
 			continue // tried again next minute
 		}
 		err := database.DB.Model(&models.Item{}).Where("id = ?", id).
@@ -166,13 +169,28 @@ func SendNudges(ctx context.Context, now time.Time) error {
 		}
 	}
 
-	if sendErr != nil {
-		return fmt.Errorf("could not send, trying next minute: %w", sendErr)
+	if len(unreached) > 0 {
+		return fmt.Errorf("could not reach %d people, trying next minute: %w", len(unreached), sendErr)
 	}
-	if len(messages) > 0 {
-		log.Printf("[nudge] sent %d nudge(s) about %d item(s)", len(messages), len(sending))
+	if sendErr != nil {
+		log.Printf("[nudge] not everything went out: %v", sendErr)
+	}
+	if len(notes) > 0 {
+		log.Printf("[nudge] sent %d nudge(s) about %d item(s)", len(notes), len(sending))
 	}
 	return nil
+}
+
+// worthUntil is when a nudge of this kind about the item is no use any more:
+// "soon" ones at the time they're about, "time to buy" a while after it
+func (i timedItem) worthUntil(kind nudgeKind) time.Time {
+	switch kind {
+	case deadlineSoon:
+		return *i.DeadlineAt
+	case buySoon:
+		return *i.BuyAt
+	}
+	return i.BuyAt.Add(lateNudgeGrace)
 }
 
 type nudgeText struct{ title, body string }
@@ -191,14 +209,14 @@ var nudgeTexts = map[string]map[nudgeKind]nudgeText{
 	},
 }
 
-func renderNudge(kind nudgeKind, item timedItem, lang string) (title, body string) {
+func renderNudge(kind nudgeKind, item timedItem, lang string, loc *time.Location) (title, body string) {
 	text := nudgeTexts[DigestLanguage(lang)][kind]
 	name := shorten(item.ItemName)
 	switch kind {
 	case deadlineSoon:
-		return text.title, fmt.Sprintf(text.body, name, item.DeadlineAt.In(jobLocation()).Format("15:04"))
+		return text.title, fmt.Sprintf(text.body, name, item.DeadlineAt.In(loc).Format("15:04"))
 	case buySoon:
-		return text.title, fmt.Sprintf(text.body, name, item.BuyAt.In(jobLocation()).Format("15:04"))
+		return text.title, fmt.Sprintf(text.body, name, item.BuyAt.In(loc).Format("15:04"))
 	}
 	return text.title, fmt.Sprintf(text.body, name)
 }

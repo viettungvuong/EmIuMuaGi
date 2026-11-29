@@ -49,16 +49,23 @@ func IsExpoPushToken(token string) bool {
 		(strings.HasPrefix(token, "ExponentPushToken[") || strings.HasPrefix(token, "ExpoPushToken["))
 }
 
-// SendPush hands the messages to Expo. It returns the tokens Expo says no longer
-// reach a phone (the app was uninstalled), for the caller to forget.
-func SendPush(ctx context.Context, messages []PushMessage) (gone []string, err error) {
+// SendPush hands the messages to Expo. It returns which of them didn't get
+// through for a reason worth trying again (Expo didn't take the batch), and the
+// tokens Expo says no longer reach a phone (the app was uninstalled), for the
+// caller to forget.
+func SendPush(ctx context.Context, messages []PushMessage) (retry []bool, gone []string, err error) {
+	retry = make([]bool, len(messages))
 	var errs []error
 	for start := 0; start < len(messages); start += expoBatchSize {
-		batch := messages[start:min(start+expoBatchSize, len(messages))]
+		end := min(start+expoBatchSize, len(messages))
+		batch := messages[start:end]
 
 		tickets, err := postPushBatch(ctx, batch)
 		if err != nil {
 			errs = append(errs, err)
+			for i := start; i < end; i++ {
+				retry[i] = true
+			}
 			continue
 		}
 
@@ -73,7 +80,7 @@ func SendPush(ctx context.Context, messages []PushMessage) (gone []string, err e
 			}
 		}
 	}
-	return gone, errors.Join(errs...)
+	return retry, gone, errors.Join(errs...)
 }
 
 func postPushBatch(ctx context.Context, batch []PushMessage) ([]pushTicket, error) {

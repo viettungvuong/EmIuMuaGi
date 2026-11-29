@@ -460,8 +460,8 @@ func RefreshToken(c *gin.Context) {
 // make token expire
 func invalidateToken(accessToken string) {
 	err := database.DB.Model(&models.Token{}).Where("access_token = ?", accessToken).Updates(map[string]interface{}{
-		"access_expires_at":  time.Now(),
-		"refresh_expires_at": time.Now(),
+		"access_expires_at":  time.Now().UTC(),
+		"refresh_expires_at": time.Now().UTC(),
 	}).Error
 	if err != nil {
 		log.Printf("[auth] logout: could not expire token: %v", err)

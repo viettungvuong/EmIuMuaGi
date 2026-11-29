@@ -82,7 +82,8 @@ func CreateSchedule(c *gin.Context) {
 		return
 	}
 
-	schedule := models.Schedule{ScheduledAt: input.ScheduledAt, RestaurantID: item.ID, Username: username}
+	// Kept as UTC; the apps show it in the zone they're in
+	schedule := models.Schedule{ScheduledAt: input.ScheduledAt.UTC(), RestaurantID: item.ID, Username: username}
 	if err := database.DB.Create(&schedule).Error; err != nil {
 		log.Printf("[schedule] create %q at %s by %s: %v", item.ItemName, input.ScheduledAt.Format(time.RFC3339), username, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save the schedule"})

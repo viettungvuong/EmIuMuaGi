@@ -61,7 +61,8 @@
     "today": "hôm nay",
     "tomorrow": "ngày mai",
     "inHours": "còn {n} tiếng",
-    "inDays": "còn {n} ngày"
+    "inDays": "còn {n} ngày",
+    "zone": "giờ theo {zone}"
   },
   "notifications": {
     "channel": "Nhắc nhở",
@@ -278,7 +279,12 @@
     "setPassword": "Đặt Mật Khẩu",
     "setPasswordInfo": "Bạn đang đăng nhập bằng Google, Apple hoặc Facebook. Đặt mật khẩu để đăng nhập bằng tên {name} nữa.",
     "setPasswordBtn": "Đặt mật khẩu",
-    "passwordSet": "Đã đặt mật khẩu!"
+    "passwordSet": "Đã đặt mật khẩu!",
+    "notifications": "Thông báo",
+    "notificationsBrowser": "Thông báo trên trình duyệt này",
+    "notificationsInfo": "Hẹn sắp tới, đồ người ấy mới thêm, và nhắc đúng hạn chót / giờ mua đã đặt, kể cả khi đã đóng trang.",
+    "notificationsBlocked": "Trình duyệt đang chặn thông báo của app. Cho phép trong cài đặt trang (biểu tượng cạnh thanh địa chỉ) rồi bật lại nha.",
+    "notificationsUnsupported": "Trình duyệt này không nhận được thông báo."
   },
   "server": {
     "Incorrect old password": "Mật khẩu hiện tại không chính xác",
@@ -363,6 +369,10 @@
     "Could not sign you in": "Không đăng nhập được. Thử lại nha.",
     "Unknown sign-in provider": "Cách đăng nhập không hợp lệ",
     "That username is taken": "Tên đăng nhập này có người dùng rồi. Chọn tên khác nha.",
-    "Usernames can't contain @": "Tên đăng nhập không được có dấu @"
+    "Usernames can't contain @": "Tên đăng nhập không được có dấu @",
+    "Browser notifications are not set up": "Máy chủ chưa bật thông báo trình duyệt",
+    "Invalid push subscription": "Trình duyệt này không đăng ký nhận thông báo được",
+    "Failed to turn on browser notifications": "Không bật được thông báo",
+    "Failed to turn off browser notifications": "Không tắt được thông báo"
   }
 }

@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import client from "../api/client";
 import RatingModal from "../components/RatingModal";
-import { dateLocale, t } from "../i18n";
+import { t } from "../i18n";
+import { showDate } from "../timezone";
 import "../styles/HistoryPage.css";
 
 export default function HistoryPage() {
@@ -83,8 +84,7 @@ export default function HistoryPage() {
                     <h3 className="history-item-name">{history.item_name}</h3>
                     <p className="history-date">
                       {history.time
-                        ? new Date(history.time).toLocaleString(dateLocale(), {
-                            timeZone: "Asia/Ho_Chi_Minh",
+                        ? showDate(history.time, {
                             month: "short",
                             day: "numeric",
                             year: "numeric",

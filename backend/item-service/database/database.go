@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -8,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/viettungvuong/emiumuagi-backend/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -21,6 +25,7 @@ func InitDB() {
 	if dsn == "" {
 		log.Fatal("DATABASE_URL is not set")
 	}
+	dsn = inUTC(dsn)
 
 	// 1. Connect to the default 'postgres' database to check/create the target database
 	defaultDSN := regexp.MustCompile(`dbname=[^\s]+`).ReplaceAllString(dsn, "dbname=postgres")
@@ -51,7 +56,7 @@ func InitDB() {
 
 	// 3. Re-connect to the actual target database
 	targetDSN := regexp.MustCompile(`dbname=[^\s]+`).ReplaceAllString(dsn, "dbname="+dbName)
-	DB, err = gorm.Open(postgres.Open(targetDSN), &gorm.Config{})
+	DB, err = openInUTC(targetDSN)
 	if err != nil {
 		log.Fatalf("Failed to connect to database %s: %v", dbName, err)
 	}
@@ -76,6 +81,7 @@ func InitDB() {
 		&models.Review{},
 		&models.Schedule{},
 		&models.PushToken{},
+		&models.WebPushSubscription{},
 	)
 	if err != nil {
 		log.Fatal("Failed to migrate database:", err)
@@ -84,9 +90,63 @@ func InitDB() {
 	if err := linkNotifyStages(DB); err != nil {
 		log.Fatal("Failed to set up notify_stages:", err)
 	}
+	warnZonelessTimes(DB)
 	// -----------------------
 
 	log.Println("Database connected and migrated successfully.")
+}
+
+// openInUTC connects so that times come back as UTC too, as they are stored,
+// whatever zone this machine is in: the API sends them with a "Z"
+func openInUTC(dsn string) (*gorm.DB, error) {
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	sqlDB := stdlib.OpenDB(*config, stdlib.OptionAfterConnect(func(_ context.Context, conn *pgx.Conn) error {
+		conn.TypeMap().RegisterType(&pgtype.Type{
+			Name:  "timestamptz",
+			OID:   pgtype.TimestamptzOID,
+			Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+		})
+		return nil
+	}))
+	return gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
+		NowFunc: func() time.Time { return time.Now().UTC() },
+	})
+}
+
+// warnZonelessTimes names any column keeping times without a zone, which
+// can't be told apart from UTC: it should be TIMESTAMPTZ like the rest
+func warnZonelessTimes(db *gorm.DB) {
+	var columns []struct{ TableName, ColumnName string }
+	err := db.Raw(`SELECT table_name, column_name FROM information_schema.columns
+		WHERE table_schema = current_schema() AND data_type = 'timestamp without time zone'`).Scan(&columns).Error
+	if err != nil {
+		log.Printf("Could not check the time columns: %v", err)
+	}
+	for _, c := range columns {
+		log.Printf("WARNING: %s.%s keeps times without a zone; make it TIMESTAMPTZ so it is stored as UTC", c.TableName, c.ColumnName)
+	}
+}
+
+// inUTC has the database session keep UTC, whatever TimeZone DATABASE_URL
+// gives: times are stored as UTC (TIMESTAMPTZ) and shown in each person's own
+// zone by the apps, so nothing on the server should depend on Vietnam time but
+// the daily jobs, which say so themselves (internal/clock.go)
+var timeZoneParam = regexp.MustCompile(`(?i)\btimezone=[^\s&]+`)
+
+func inUTC(dsn string) string {
+	switch {
+	case timeZoneParam.MatchString(dsn):
+		return timeZoneParam.ReplaceAllString(dsn, "TimeZone=UTC")
+	case !strings.Contains(dsn, "://"): // host=... dbname=...
+		return dsn + " TimeZone=UTC"
+	case strings.Contains(dsn, "?"): // postgres://...?sslmode=...
+		return dsn + "&TimeZone=UTC"
+	default:
+		return dsn + "?TimeZone=UTC"
+	}
 }
 
 // addNotifyStage adds items.notify_stage to a list that already has items, as if

@@ -7,10 +7,12 @@ import client from '../api/client';
 import RatingModal from '../components/RatingModal';
 import { EmptyState, LoadingState } from '../components/ui';
 import { t, useLanguage } from '../i18n';
+import { useTimeZone } from '../timezone';
 import { colors, fonts, formatDate, radius } from '../theme';
 
 export default function HistoryScreen() {
   useLanguage(); // redraw in a newly picked language
+  useTimeZone(); // ...and when the zone the IP is in comes in
   const router = useRouter();
   const [histories, setHistories] = useState([]);
   const [loading, setLoading] = useState(true);

@@ -16,7 +16,9 @@ import (
 )
 
 // The digest: at 0:00, 9:00 and 17:00 Vietnam time (NOTIFY_HOURS overrides,
-// e.g. "8,20"), each phone with the app gets one notification rolling up
+// e.g. "8,20"), each phone with the app and each browser that turned
+// notifications on (devices.go) gets one notification, its times in the zone
+// the device's IP is in (timezone.go), rolling up
 //   - the dates on the couple's calendar before the run after next, so each date
 //     comes up twice: in the two runs before it
 //   - what their partner added since the last run
@@ -109,18 +111,21 @@ func SendDigests(ctx context.Context, at time.Time, hours []int) error {
 		return fmt.Errorf("could not load deadlines: %w", err)
 	}
 
-	var tokens []models.PushToken
-	if err := database.DB.Find(&tokens).Error; err != nil {
-		return fmt.Errorf("could not load push tokens: %w", err)
+	devices, err := LoadDevices()
+	if err != nil {
+		return err
 	}
-	phones := map[string][]models.PushToken{}
-	for _, t := range tokens {
-		phones[t.Username] = append(phones[t.Username], t)
+	byUser := map[string][]Device{}
+	for _, d := range devices {
+		byUser[d.Username] = append(byUser[d.Username], d)
 	}
 
-	var messages []PushMessage
+	// Each device's copy stays worth showing until the next run's
+	ttl := nextRunAt(at, hours).Sub(at)
+
+	var notes []Notification
 	people, lookupsFailed := 0, 0
-	for username, theirPhones := range phones {
+	for username, theirDevices := range byUser {
 		partner, err := PartnerOfUser(ctx, username)
 		if err != nil {
 			log.Printf("[notify] %s: could not look up their partner, skipped: %v", username, err)
@@ -133,35 +138,27 @@ func SendDigests(ctx context.Context, at time.Time, hours []int) error {
 			continue
 		}
 		people++
-		for _, phone := range theirPhones {
-			title, body := d.render(phone.Language)
-			messages = append(messages, PushMessage{
-				To:        phone.Token,
-				Title:     title,
-				Body:      body,
-				Sound:     "default",
-				ChannelID: PushChannel,
-				Priority:  "high",
-			})
+		for _, device := range theirDevices {
+			title, body := d.render(device.Language, device.Location())
+			notes = append(notes, Notification{To: device, Title: title, Body: body, TTL: ttl})
 		}
 	}
 
 	// With the user service down nobody could be told anything: leave the items
 	// for the next run
-	if lookupsFailed > 0 && lookupsFailed == len(phones) {
+	if lookupsFailed > 0 && lookupsFailed == len(byUser) {
 		return errors.New("no partner lookup worked, items left for the next run")
 	}
 
-	gone, err := SendPush(ctx, messages)
-	if len(gone) > 0 {
-		if err := database.DB.Where("token IN ?", gone).Delete(&models.PushToken{}).Error; err != nil {
-			log.Printf("[notify] could not forget %d phone(s) the app is gone from: %v", len(gone), err)
-		} else {
-			log.Printf("[notify] forgot %d phone(s) the app is gone from", len(gone))
-		}
+	unreached, err := Deliver(ctx, notes)
+	if people > 0 && len(unreached) == people {
+		return fmt.Errorf("could not reach anyone, items left for the next run: %w", err)
 	}
 	if err != nil {
-		return fmt.Errorf("could not send everything, items left for the next run: %w", err)
+		log.Printf("[notify] not everything went out: %v", err)
+	}
+	if len(unreached) > 0 {
+		log.Printf("[notify] %d of %d people got nothing this run, on any phone or browser", len(unreached), people)
 	}
 
 	// Their turn has passed, whether or not anyone had a phone to be told on
@@ -170,7 +167,7 @@ func SendDigests(ctx context.Context, at time.Time, hours []int) error {
 	}
 
 	log.Printf("[notify] sent %d notification(s) to %d people: %d date(s), %d item(s) with news",
-		len(messages), people, len(dates), len(items))
+		len(notes), people, len(dates), len(items))
 	return nil
 }
 
@@ -353,11 +350,11 @@ func DigestLanguage(lang string) string {
 	return "vi"
 }
 
-// render writes the notification: one line per date, then what's due today,
-// what was added and what's still not bought. The title says which, or that there's a mix.
-func (d digest) render(lang string) (title, body string) {
+// render writes the notification, with its times in loc: one line per date,
+// then what's due today, what was added and what's still not bought. The title
+// says which, or that there's a mix.
+func (d digest) render(lang string, loc *time.Location) (title, body string) {
 	text := digestTexts[DigestLanguage(lang)]
-	loc := jobLocation()
 	var titles, lines []string
 
 	if len(d.dates) > 0 {

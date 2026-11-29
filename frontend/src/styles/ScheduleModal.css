@@ -341,6 +341,13 @@
   color: var(--text-muted);
 }
 
+/* The zone the times are in, when the computer's clock is in another */
+.booking-zone {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .booking-row {
   display: flex;
   align-items: center;

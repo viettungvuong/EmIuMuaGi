@@ -4,6 +4,7 @@ import client from '../api/client';
 import ScheduleModal from '../components/ScheduleModal';
 import { t } from '../i18n';
 import { formatAt } from '../schedule';
+import { zoneHint, zonedDate, zonedParts } from '../timezone';
 import '../styles/AddPage.css';
 
 const ITEM_TYPES = [
@@ -68,10 +69,16 @@ function sendLink(ws, seqRef, url) {
   ws.send(JSON.stringify({ seq: seqRef.current, url }));
 }
 
-// Now as a datetime-local input's value, so past times can't be picked
-const localNow = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+// The datetime inputs show and take "YYYY-MM-DDTHH:mm" on the clock of the zone
+// the IP is in (timezone.js), not this computer's
+const pad = (n) => String(n).padStart(2, '0');
+const toZonedInput = (date) => {
+  const p = zonedParts(date);
+  return `${p.year}-${pad(p.month + 1)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
+};
+const fromZonedInput = (value) => {
+  const [, y, mo, d, h, mi] = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/) || [];
+  return y ? zonedDate(+y, +mo - 1, +d, +h, +mi) : null;
 };
 
 export default function AddPage() {
@@ -89,7 +96,7 @@ export default function AddPage() {
     main_food: '', cuisine_type: '', address: '', time_to_eat: '',
     // others
     category: '',
-    // not for restaurants: "YYYY-MM-DDTHH:mm" from the datetime inputs, local time
+    // not for restaurants: "YYYY-MM-DDTHH:mm" from the datetime inputs, in the IP's zone
     deadline_at: '', buy_at: '',
   });
   // "Pick a date": the chosen time, booked on the calendar along with the restaurant
@@ -250,8 +257,8 @@ export default function AddPage() {
     if (picksDate && !pickedAt) { setError(t('add.pickDateRequired')); return; }
     if (picksDate && pickedAt < new Date()) { setError(t('schedule.past')); return; }
     const timed = itemType !== 'restaurant';
-    const deadlineAt = timed && form.deadline_at ? new Date(form.deadline_at) : null;
-    const buyAt = timed && form.buy_at ? new Date(form.buy_at) : null;
+    const deadlineAt = timed && form.deadline_at ? fromZonedInput(form.deadline_at) : null;
+    const buyAt = timed && form.buy_at ? fromZonedInput(form.buy_at) : null;
     if ([deadlineAt, buyAt].some((at) => at && at < new Date())) { setError(t('schedule.past')); return; }
     setLoading(true);
     setError('');
@@ -516,16 +523,17 @@ export default function AddPage() {
                 <label className="field-label">
                   {t('add.deadline')} <span className="field-hint">{t('add.deadlineHint')}</span>
                 </label>
-                <input type="datetime-local" className="field-input" min={localNow()}
+                <input type="datetime-local" className="field-input" min={toZonedInput(new Date())}
                   value={form.deadline_at} onChange={set('deadline_at')} />
               </div>
               <div className="field-group">
                 <label className="field-label">
                   {t('add.buyAt')} <span className="field-hint">{t('add.buyAtHint')}</span>
                 </label>
-                <input type="datetime-local" className="field-input" min={localNow()}
+                <input type="datetime-local" className="field-input" min={toZonedInput(new Date())}
                   value={form.buy_at} onChange={set('buy_at')} />
               </div>
+              {zoneHint() && <p className="field-hint">🌏 {t('schedule.zone', { zone: zoneHint() })}</p>}
             </>
           )}
 

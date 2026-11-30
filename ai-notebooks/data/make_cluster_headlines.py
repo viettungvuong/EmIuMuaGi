@@ -1,16 +1,16 @@
-"""Writes cluster_headlines.csv: made-up chats for fine-tuning Qwen to name a cluster
+"""Writes cluster_headline_chats.csv: made-up chats for fine-tuning Qwen to name a cluster
 (finetune_cluster_headline.ipynb). One row is one chat, a column per role:
 
   user        [{"cluster_item": "Trà sữa matcha", "rating": 5}, ...]
-  assistant   ["Matcha", "Trà sữa"]
+  assistant   Mê matcha, thích trà sữa, không thích cà phê
 
 The user gives a cluster's items with their ratings (1 to 5), as JSON; the assistant
-gives the cluster's headings, as a JSON list. A cluster is like the ones k-means makes:
-items of one type around one to three themes (make_datasets.py's tags: trà sữa, đồ Hàn,
-streetwear...), and now and then an item that doesn't fit. Its headings are the themes
-it's liked for: a tag on at least MIN_SHARE of its items (and 2 or more) whose items average
-at least LIKED stars, best rated first, at most MAX_HEADINGS. A cluster liked for nothing
-gets an empty list.
+gives a brief headline for it. A cluster is like the ones k-means makes: items of one
+type around one to three themes (make_datasets.py's tags: trà sữa, đồ Hàn, streetwear...),
+and now and then an item that doesn't fit. Its themes are the tags on at least MIN_SHARE
+of its items (and 2 or more), and the headline says how each is rated, from its items'
+average: loved ("Mê ...", LOVED stars or more), liked ("thích ...", LIKED or more), not
+liked ("không thích ...", under DISLIKED), and so-so ("... tạm ổn") when that's all there is.
 
   python3 make_cluster_headlines.py [rows]     (default 3000)
 """
@@ -27,9 +27,8 @@ from make_datasets import CLOTHES, FOOD_MENU, LOCAL_DISHES, NICKNAMES, OTHERS, R
 rng = random.Random(2028)
 
 MIN_ITEMS, MAX_ITEMS = 4, 20  # items in a cluster
-MIN_SHARE = 0.2  # a tag on fewer of the cluster's items than this doesn't name it
-LIKED = 3.5  # average stars for a theme to be a heading
-MAX_HEADINGS = 4
+MIN_SHARE = 0.2  # a tag on fewer of the cluster's items than this isn't one of its themes
+LOVED, LIKED, DISLIKED = 4.5, 3.8, 2.8  # average stars
 TYPE_WEIGHTS = {"food_and_drink": 4, "restaurant": 3, "clothes": 2, "others": 2}
 
 # Every item there is, by type: {name: tags}
@@ -47,8 +46,36 @@ BY_TAG = {
 }
 
 
-def cluster() -> tuple[list[dict], list[str]]:
-    """One cluster's items with their ratings, and its headings"""
+def joined(tags: list[str]) -> str:
+    return tags[0] if len(tags) == 1 else ", ".join(tags[:-1]) + " và " + tags[-1]
+
+
+def headline(ratings: dict[str, list[int]], size: int) -> str:
+    """The cluster's themes and how they're rated, in a few words: "Mê matcha, không thích cà phê" """
+    themes = [t for t, r in ratings.items() if len(r) >= 2 and len(r) >= MIN_SHARE * size]
+    if not themes:  # nothing shared by enough of it: its most common tag
+        themes = [max(ratings, key=lambda t: (len(ratings[t]), t))]
+    average = {t: sum(ratings[t]) / len(ratings[t]) for t in themes}
+    ranked = sorted(themes, key=lambda t: (-average[t], -len(ratings[t]), t))
+    loved = [t for t in ranked if average[t] >= LOVED][:2]
+    liked = [t for t in ranked if LIKED <= average[t] < LOVED][: 2 - len(loved)]
+    disliked = [t for t in reversed(ranked) if average[t] < DISLIKED][:2]
+    so_so = [t for t in ranked if DISLIKED <= average[t] < LIKED][:2]
+
+    parts = []
+    if loved:
+        parts.append("mê " + joined(loved))
+    if liked:
+        parts.append("thích " + joined(liked))
+    if not parts and so_so:
+        parts.append(joined(so_so) + " tạm ổn")
+    if disliked:
+        parts.append("không thích " + joined(disliked))
+    return capitalize(", ".join(parts))
+
+
+def cluster() -> tuple[list[dict], str]:
+    """One cluster's items with their ratings, and its headline"""
     kind = rng.choices(list(TYPE_WEIGHTS), weights=list(TYPE_WEIGHTS.values()))[0]
     tags = {t: names for t, names in BY_TAG[kind].items() if len(names) >= 2}
     themes = rng.sample(sorted(tags), min(len(tags), rng.choice([1, 1, 2, 2, 3])))
@@ -72,13 +99,11 @@ def cluster() -> tuple[list[dict], list[str]]:
     for item in items:
         for tag in CATALOGUE[kind][item["cluster_item"]]:
             ratings[tag].append(item["rating"])
-    themes = [t for t, r in ratings.items() if len(r) >= 2 and len(r) >= MIN_SHARE * len(items) and sum(r) / len(r) >= LIKED]
-    themes.sort(key=lambda t: (-sum(ratings[t]) / len(ratings[t]), -len(ratings[t]), t))
-    return items, [capitalize(t) for t in themes[:MAX_HEADINGS]]
+    return items, headline(ratings, len(items))
 
 
-def chat(items: list[dict], headings: list[str]) -> dict:
-    return {"user": json.dumps(items, ensure_ascii=False), "assistant": json.dumps(headings, ensure_ascii=False)}
+def chat(items: list[dict], headline: str) -> dict:
+    return {"user": json.dumps(items, ensure_ascii=False), "assistant": headline}
 
 
 if __name__ == "__main__":
@@ -89,10 +114,9 @@ if __name__ == "__main__":
         if row["user"] not in seen:
             seen.add(row["user"])
             rows.append(row)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cluster_headlines.csv")
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cluster_headline_chats.csv")
     with open(out, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["user", "assistant"])
         writer.writeheader()
         writer.writerows(rows)
-    empty = sum(r["assistant"] == "[]" for r in rows)
-    print(f"Wrote {len(rows)} chats to {out} ({empty} with no heading)")
+    print(f"Wrote {len(rows)} chats to {out}")

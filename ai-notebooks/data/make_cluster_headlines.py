@@ -7,7 +7,8 @@
 The user gives a cluster's items with their ratings (1 to 5), as JSON; the assistant
 gives a brief headline for it. A cluster is like the ones k-means makes: items of one
 type around one to three themes (make_datasets.py's tags: trà sữa, đồ Hàn, streetwear...),
-and now and then an item that doesn't fit. Its themes are the tags on at least MIN_SHARE
+and now and then an item that doesn't fit; NEGATIVE_SHARE of the clusters are mostly rated
+low. Its themes are the tags on at least MIN_SHARE
 of its items (and 2 or more), and the headline says how each is rated, from its items'
 average: loved ("Mê ...", LOVED stars or more), liked ("thích ...", LIKED or more), not
 liked ("không thích ...", under DISLIKED), and so-so ("... tạm ổn") when that's all there is.
@@ -30,6 +31,10 @@ MIN_ITEMS, MAX_ITEMS = 4, 20  # items in a cluster
 MIN_SHARE = 0.2  # a tag on fewer of the cluster's items than this isn't one of its themes
 LOVED, LIKED, DISLIKED = 4.5, 3.8, 2.8  # average stars
 TYPE_WEIGHTS = {"food_and_drink": 4, "restaurant": 3, "clothes": 2, "others": 2}
+# How much a tag is liked, drawn per cluster: most clusters lean to liked, NEGATIVE_SHARE of them to not liked
+LIKING = [1.5, 2.5, 3.5, 4.2, 4.8]
+LIKING_WEIGHTS = {"positive": [1, 2, 3, 4, 3], "negative": [5, 4, 2, 1, 0.5]}
+NEGATIVE_SHARE = 0.4
 
 # Every item there is, by type: {name: tags}
 CATALOGUE = {
@@ -89,7 +94,8 @@ def cluster() -> tuple[list[dict], str]:
         return cluster()
 
     # How much each tag is liked, hidden: an item's rating is its tags' liking, give or take a star
-    liking = {t: rng.choices([1.5, 2.5, 3.5, 4.2, 4.8], weights=[1, 2, 3, 4, 3])[0] for t in sorted(set().union(*(CATALOGUE[kind][n] for n in names)))}
+    weights = LIKING_WEIGHTS["negative" if rng.random() < NEGATIVE_SHARE else "positive"]
+    liking = {t: rng.choices(LIKING, weights=weights)[0] for t in sorted(set().union(*(CATALOGUE[kind][n] for n in names)))}
     items = []
     for name in names:
         taste = sum(liking[t] for t in CATALOGUE[kind][name]) / len(CATALOGUE[kind][name])

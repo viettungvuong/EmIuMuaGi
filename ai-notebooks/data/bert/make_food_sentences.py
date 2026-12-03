@@ -16,6 +16,8 @@ import os
 import random
 import sys
 
+# make_datasets.py, the items and people everything is made from, is in ../recommend
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "recommend"))
 from make_datasets import DRINKS, FOOD, FOOD_MENU, LOCAL_DISHES, NICKNAMES, RESTAURANT_CHAINS
 
 rng = random.Random(2027)

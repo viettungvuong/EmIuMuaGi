@@ -24,6 +24,8 @@ import random
 import re
 import sys
 
+# make_datasets.py, the items and people everything is made from, is in ../recommend
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "recommend"))
 from make_datasets import (CITIES, CLOTHES, CLOTHES_BRANDS, COLORS, DRINKS, EN, EN_TAGS, FOOD, FOOD_MENU, LOCAL_DISHES,
                            NICKNAMES, OTHER_SHOPS, OTHERS, RESTAURANT_CHAINS, VI)
 

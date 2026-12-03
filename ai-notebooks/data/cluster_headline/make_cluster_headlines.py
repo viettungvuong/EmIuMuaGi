@@ -23,6 +23,8 @@ import random
 import sys
 from collections import defaultdict
 
+# make_datasets.py, the items and people everything is made from, is in ../recommend
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "recommend"))
 from make_datasets import CLOTHES, FOOD_MENU, LOCAL_DISHES, NICKNAMES, OTHERS, RESTAURANT_CHAINS, capitalize, keyword_tags
 
 rng = random.Random(2028)

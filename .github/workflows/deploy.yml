@@ -60,6 +60,11 @@ jobs:
           cd user-service && GOOS=linux GOARCH=amd64 go build -o ../bin/user-service . && cd ..
           cd item-service && GOOS=linux GOARCH=amd64 go build -o ../bin/item-service . && cd ..
 
+      # The Go source too (tracked files only, so no .env), for serve.sh to build
+      # a binary that's missing on the VPS
+      - name: Package Backend Source
+        run: git archive --format=tar.gz -o backend-src.tgz HEAD:backend api-gateway user-service item-service
+
       # Python needs no build: ship just the code (not the venv/ committed in the
       # repo); install.sh sets up a fresh .venv on the VPS
       - name: Package AI Service
@@ -72,7 +77,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_KEY }}
-          source: "frontend/dist/*,backend/bin/*,ai-service.tgz"
+          source: "frontend/dist/*,backend/bin/*,backend/serve.sh,backend-src.tgz,ai-service.tgz"
           target: "~/emiumuagi"
 
       # 4. Restart Services
@@ -119,29 +124,36 @@ jobs:
             tar -xzf ai-service.tgz -C backend/services/ai-service && rm ai-service.tgz
             bash backend/services/ai-service/install.sh || exit 1
 
-            # Move binaries to their specific service folders
-            mv -f backend/bin/item-service backend/services/item-service/ || true
-            mv -f backend/bin/user-service backend/services/user-service/ || true
-            mv -f backend/bin/api-gateway backend/services/api-gateway/ || true
+            # Go source for serve.sh, replaced whole so deleted files don't linger
+            rm -rf backend/src && mkdir -p backend/src
+            tar -xzf backend-src.tgz -C backend/src && rm backend-src.tgz
 
-            # Ensure the binaries are executable
-            chmod +x backend/services/*-service/* backend/services/api-gateway/*
+            # Move the new binaries into their service folders. The old one goes
+            # first, so if a new one didn't arrive serve.sh builds it from the new
+            # source rather than starting the old one
+            for name in api-gateway user-service item-service; do
+              rm -f backend/services/$name/$name
+              mv -f backend/bin/$name backend/services/$name/ || echo "No new $name binary uploaded; serve.sh will build it"
+            done
 
-            # pm2 runs only the gateway now; it starts the other services itself and
-            # moves one to the next port when its usual one is taken
+            # pm2 runs only serve.sh, which builds any missing binary (on every
+            # pm2 start/restart too) and then starts the gateway; the gateway starts
+            # the other services itself and moves one to the next port when its
+            # usual one is taken
             pm2 delete gateway user-service item-service ai-service || true
-            cd backend/services/api-gateway && pm2 start api-gateway --name gateway --kill-timeout 10000
+            pm2 start backend/serve.sh --name gateway --interpreter bash --kill-timeout 10000
 
             # pm2 reports success even when a service crashes right after starting,
             # so wait for the gateway to report a port for every service; if one
-            # never comes up, show why and fail
+            # never comes up, show why and fail. Up to 5 minutes, room for serve.sh
+            # to build a missing binary; normally it's a few seconds
             ready() {
               ports=$(curl -sf http://127.0.0.1:8000/_gateway/services) || return 1
               for name in user-service item-service ai-service; do
                 echo "$ports" | grep -qE "\"$name\":[1-9]" || return 1
               done
             }
-            for i in $(seq 1 60); do
+            for i in $(seq 1 300); do
               ready && break
               sleep 1
             done

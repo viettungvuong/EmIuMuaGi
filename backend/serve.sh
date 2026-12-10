@@ -40,9 +40,9 @@ done
 # The AI service's counterpart: the .venv that its install.sh sets up
 [[ -x services/ai-service/.venv/bin/python ]] || bash services/ai-service/install.sh
 
-# Anything still on the gateway's port (say, a gateway left from an earlier
-# start) would stop this one from serving, so stop it first
-bash free-port.sh "${PORT:-8000}"
+# Kill anything still on the servers' ports (say, servers left from an earlier
+# start), so the gateway and each service get their own port back
+bash free-ports.sh
 
 # exec, so pm2's stop signal reaches the gateway and it can stop the services it started
 cd services/api-gateway

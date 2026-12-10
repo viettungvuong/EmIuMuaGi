@@ -77,7 +77,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_KEY }}
-          source: "frontend/dist/*,backend/bin/*,backend/serve.sh,backend/free-port.sh,backend-src.tgz,ai-service.tgz"
+          source: "frontend/dist/*,backend/bin/*,backend/serve.sh,backend/free-ports.sh,backend-src.tgz,ai-service.tgz"
           target: "~/emiumuagi"
 
       # 4. Restart Services

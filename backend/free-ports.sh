@@ -15,6 +15,28 @@ else
     ports=("${PORT:-8000}" 8001 8002 8004)
 fi
 
+# Stop pm2's apps first, or pm2 restarts what's killed below and it takes its
+# port again. When pm2 itself runs this (serve.sh is its gateway app), every
+# app but that one: stopping it would stop this very start
+if command -v pm2 >/dev/null; then
+    if [[ -n "${pm_id:-}" ]]; then
+        others=$(pm2 jlist 2>/dev/null | node -e '
+            let out = ""
+            process.stdin.on("data", d => out += d).on("end", () => {
+                const list = out.split("\n").find(line => line.startsWith("[{") || line.trim() === "[]")
+                for (const app of JSON.parse(list || "[]"))
+                    if (String(app.pm_id) !== process.env.pm_id) console.log(app.pm_id)
+            })')
+        if [[ -n "$others" ]]; then
+            echo "free-ports.sh: stopping pm2's other apps (ids $(echo $others))"
+            pm2 stop $others -s
+        fi
+    else
+        echo "free-ports.sh: stopping all pm2 apps"
+        pm2 stop all -s
+    fi
+fi
+
 # PIDs listening on a port: lsof on macOS (and Linux if installed), else ss
 listeners() {
     if command -v lsof >/dev/null; then
